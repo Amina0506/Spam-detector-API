@@ -67,3 +67,19 @@ def test_api_key_required_when_set(client, monkeypatch):
     assert client.post("/predict", json={"text": "hello"}).status_code == 401
     ok = client.post("/predict", json={"text": "hello"}, headers={"X-API-Key": "secret"})
     assert ok.status_code == 200
+
+def test_web_interface_served(client):
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "text/html" in r.headers["content-type"]
+    assert "Spam Detector" in r.text
+ 
+ 
+def test_root_accepts_head(client):
+    assert client.head("/").status_code == 200
+ 
+ 
+def test_api_info(client):
+    r = client.get("/api")
+    assert r.status_code == 200
+    assert r.json()["name"] == "Spam Detector API"

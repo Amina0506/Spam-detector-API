@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spam Detector</title>
+<style>
+  :root { --bg:#f6f7fb; --card:#ffffff; --text:#1c2333; --muted:#667085; --border:#d9dde8; --accent:#4f46e5; --spam:#d92d20; --ham:#12805c; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#10131c; --card:#181c28; --text:#eef0f6; --muted:#9aa3b8; --border:#2b3144; --accent:#8b86ff; --spam:#ff6b5e; --ham:#3ddc97; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; line-height:1.5; }
+  main { max-width:640px; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:1.6rem; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 24px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:20px; }
+  textarea { width:100%; min-height:130px; resize:vertical; padding:12px; font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--border); border-radius:10px; }
+  textarea:focus { outline:2px solid var(--accent); }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:12px; flex-wrap:wrap; }
+  .count { color:var(--muted); font-size:.85rem; }
+  button { font:inherit; cursor:pointer; border-radius:10px; border:1px solid var(--border); background:var(--card); color:var(--text); padding:8px 14px; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button:disabled { opacity:.6; cursor:wait; }
+  .examples { margin-top:16px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .examples span { color:var(--muted); font-size:.85rem; }
+  #result { margin-top:20px; display:none; }
+  .verdict { font-size:1.3rem; font-weight:700; margin:0 0 8px; }
+  .verdict.spam { color:var(--spam); }
+  .verdict.ham { color:var(--ham); }
+  .bar { height:12px; border-radius:6px; background:var(--bg); border:1px solid var(--border); overflow:hidden; }
+  .fill { height:100%; width:0; transition:width .4s ease; }
+  .fill.spam { background:var(--spam); }
+  .fill.ham { background:var(--ham); }
+  .detail { color:var(--muted); font-size:.9rem; margin-top:8px; }
+  .error { color:var(--spam); }
+  footer { margin-top:24px; color:var(--muted); font-size:.85rem; }
+  footer a { color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+<h1>Spam Detector</h1>
+<p class="sub">Plak een bericht en ontdek of het op spam of phishing lijkt.</p>
+ 
+  <div class="card">
+<label for="text" class="count">Bericht</label>
+<textarea id="text" maxlength="1000" placeholder="Bijvoorbeeld: Gefeliciteerd! U heeft een gratis cadeaubon gewonnen, klik hier..."></textarea>
+<div class="row">
+<span class="count"><span id="chars">0</span> / 1000 tekens</span>
+<button id="go" class="primary" type="button">Analyseer</button>
+</div>
+<div class="examples">
+<span>Probeer een voorbeeld:</span>
+<button type="button" data-example="WINNER! You have been selected to receive a free prize. Click the link to claim now">Spam</button>
+<button type="button" data-example="Can you send me the notes from yesterday's lecture?">Normaal bericht</button>
+<button type="button" data-example="Uw rekening is geblokkeerd. Verifieer onmiddellijk uw gegevens via deze link">Phishing (NL)</button>
+</div>
+ 
+    <div id="result" aria-live="polite">
+<p id="verdict" class="verdict"></p>
+<div class="bar"><div id="fill" class="fill"></div></div>
+<p id="detail" class="detail"></p>
+</div>
+</div>
+ 
+  <footer>Werkt via de API: <code>POST /predict</code> · <a href="/docs">API-documentatie</a> · <a href="/api">API-info (JSON)</a></footer>
+</main>
+ 
+<script>
+  const textEl = document.getElementById("text");
+  const goBtn = document.getElementById("go");
+  const resultEl = document.getElementById("result");
+  const verdictEl = document.getElementById("verdict");
+  const fillEl = document.getElementById("fill");
+  const detailEl = document.getElementById("detail");
+  const charsEl = document.getElementById("chars");
+ 
+  textEl.addEventListener("input", () => { charsEl.textContent = textEl.value.length; });
+ 
+  document.querySelectorAll("[data-example]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      textEl.value = btn.dataset.example;
+      charsEl.textContent = textEl.value.length;
+      analyze();
+    });
+  });
+ 
+  goBtn.addEventListener("click", analyze);
+  textEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) analyze();
+  });
+ 
+  function showError(message) {
+    resultEl.style.display = "block";
+    verdictEl.className = "verdict error";
+    verdictEl.textContent = message;
+    fillEl.style.width = "0";
+    detailEl.textContent = "";
+  }
+ 
+  async function analyze() {
+    const text = textEl.value.trim();
+    if (!text) { showError("Typ eerst een bericht."); return; }
+ 
+    goBtn.disabled = true;
+    goBtn.textContent = "Bezig…";
+    try {
+      const res = await fetch("/predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      if (res.status === 429) { showError("Te veel verzoeken. Wacht even en probeer opnieuw."); return; }
+      if (res.status === 422) { showError("Ongeldige invoer (1 tot 1000 tekens)."); return; }
+      if (!res.ok) { showError("Er ging iets mis (code " + res.status + ")."); return; }
+ 
+      const data = await res.json();
+      const percent = Math.round(data.probability * 100);
+      const kind = data.is_spam ? "spam" : "ham";
+      resultEl.style.display = "block";
+      verdictEl.className = "verdict " + kind;
+      verdictEl.textContent = data.is_spam ? "Waarschijnlijk spam" : "Waarschijnlijk geen spam";
+      fillEl.className = "fill " + kind;
+      fillEl.style.width = percent + "%";
+      detailEl.textContent = "Kans op spam: " + percent + "%";
+    } catch (err) {
+      showError("De API is niet bereikbaar. Bij gratis hosting kan het ~50 seconden duren na inactiviteit, probeer opnieuw.");
+    } finally {
+      goBtn.disabled = false;
+      goBtn.textContent = "Analyseer";
+    }
+  }
+</script>
+</body>
+</html>
